@@ -6,18 +6,14 @@ from collections.abc import Iterable
 from importlib.resources import files
 
 from vestige.connectors import Connector, CsvConnector, Row
+from vestige.database import connect
 from vestige.tables import IAM_TABLES, TRUTH_TABLES
 
 
 def load(connector: Connector, dsn: str) -> dict[str, int]:
     """Replace everything in the iam and truth schemas, in one transaction."""
-    try:
-        import psycopg
-    except ImportError as error:
-        raise SystemExit('Loading needs psycopg: pip install -e ".[db]"') from error
-
     counts: dict[str, int] = {}
-    with psycopg.connect(dsn) as connection, connection.cursor() as cursor:
+    with connect(dsn) as connection, connection.cursor() as cursor:
         cursor.execute((files("vestige") / "db" / "schema.sql").read_text("utf-8"))
         names = [f"iam.{t}" for t in IAM_TABLES] + [f"truth.{t}" for t in TRUTH_TABLES]
         cursor.execute(f"TRUNCATE {', '.join(names)}")

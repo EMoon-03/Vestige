@@ -1,0 +1,22 @@
+# Policy for account reconciliation and unused access.
+#
+# Severity is one of: low, medium, high, critical.
+# Separation-of-duties rules are in sod.toml.
+
+[orphan_account]
+id = "REC-001"
+name = "Active account with no employee record"
+severity = "high"
+
+[former_employee]
+id = "REC-002"
+name = "Active account of a former employee"
+severity = "critical"
+
+# Days are counted back from the snapshot date. Access that was never used
+# counts from the day it was granted.
+[dormant_access]
+id = "USE-001"
+name = "Unused access"
+severity = "medium"
+days = 180
