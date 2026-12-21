@@ -63,10 +63,14 @@ pytest
 
 createdb vestige
 vestige load data/sample --dsn postgresql:///vestige
+vestige check --dsn postgresql:///vestige --out data/findings.csv
 ```
 
 `vestige load` replaces everything in that database's `iam` and `truth` schemas.
-To run the database test as well, set `VESTIGE_TEST_DSN` to a scratch database.
+`vestige check` only reads. It prints a count per rule and, with `--out`, writes every
+finding with its reason.
+
+To run the database tests as well, set `VESTIGE_TEST_DSN` to a scratch database.
 
 ## Data
 
@@ -128,11 +132,14 @@ Results will be published here once the pipeline is running.
 vestige/
 ├── src/vestige/
 │   ├── generator/        # synthetic company, catalog.toml, anomaly injection
-│   ├── policies/         # separation-of-duties rules (sod.toml)
+│   ├── policies/         # access.toml and separation-of-duties rules (sod.toml)
 │   ├── db/schema.sql     # iam and truth schemas
 │   ├── connectors.py     # data source interface and CSV connector
+│   ├── database.py       # PostgreSQL connection
 │   ├── loader.py         # PostgreSQL loader
-│   └── cli.py            # vestige generate, vestige load
+│   ├── policy.py         # reads and validates the policies
+│   ├── rules.py          # reconciliation and rule checks
+│   └── cli.py            # vestige generate, load, check
 ├── tests/
 └── README.md
 ```
@@ -142,7 +149,7 @@ vestige/
 ### v1.0: Working access review
 
 - [x] **Data foundation.** Schema, CSV connector, synthetic generator with labeled anomalies, held-out types, and legitimate exceptions
-- [ ] **Reconciliation and rules.** Orphans, former employees, dormant access, and separation of duties, with policies in versioned config files
+- [x] **Reconciliation and rules.** Orphans, former employees, dormant access, and separation of duties, with policies in versioned config files
 - [ ] **Peer groups and scoring.** Clustering, Isolation Forest baseline, combined score with explanations
 - [ ] **Review workflow.** Ranked queue, approve/revoke decisions, append-only audit log, dashboard
 - [ ] **Evaluation.** Rules vs. ML vs. combined, by anomaly type, with precision@k
