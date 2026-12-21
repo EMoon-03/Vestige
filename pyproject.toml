@@ -4,18 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vestige"
-version = "0.1.0"
-description = "Risk-ranked access reviews for identity security, built on synthetic data"
+version = "0.2.0"
+description = "Finds accounts that should not exist by comparing them with HR records"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["psycopg[binary]>=3.1", "streamlit>=1.50"]
 
 [project.optional-dependencies]
-db = ["psycopg[binary]>=3.1"]
-ml = ["pandas>=2.2", "scikit-learn>=1.5"]
-dashboard = ["streamlit>=1.50", "httpx>=0.27"]
-api = ["fastapi>=0.115", "uvicorn>=0.30"]
-dev = ["pytest>=8", "ruff>=0.5", "vestige[db,ml,api,dashboard]"]
+dev = ["pytest>=8", "ruff>=0.5"]
 
 [project.scripts]
 vestige = "vestige.cli:main"
@@ -24,7 +20,7 @@ vestige = "vestige.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-vestige = ["generator/*.toml", "policies/*.toml", "db/*.sql"]
+vestige = ["*.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
