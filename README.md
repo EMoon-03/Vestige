@@ -57,20 +57,25 @@ Requires Python 3.11+. The database steps also need PostgreSQL 14+.
 python -m venv .venv
 . .venv/bin/activate                 # fish: source .venv/bin/activate.fish
 pip install -e ".[dev]"
-
-vestige generate --employees 1000    # writes CSV files to data/sample
-pytest
-
 createdb vestige
-vestige load data/sample --dsn postgresql:///vestige
-vestige check --dsn postgresql:///vestige --out data/findings.csv
+
+export VESTIGE_DSN=postgresql:///vestige   # fish: set -x VESTIGE_DSN postgresql:///vestige
+vestige generate                     # 1. write a fictional company to data/sample
+vestige load data/sample             # 2. copy it into PostgreSQL
+vestige analyze                      # 3. detect, score and store the review queue
+vestige evaluate                     # 4. compare the queue with the answer key
+vestige serve                        # 5. run the API: http://127.0.0.1:8000/docs
 ```
 
-`vestige load` replaces everything in that database's `iam` and `truth` schemas.
-`vestige check` only reads. It prints a count per rule and, with `--out`, writes every
-finding with its reason.
+- `vestige load` replaces everything in that database's `iam` and `truth` schemas. It never
+  touches `review`, where results and decisions are kept.
+- Each `vestige analyze` starts a new review. Earlier reviews and their decisions are kept,
+  but the API shows only the newest.
+- `vestige check` runs the SQL rules alone, without storing anything.
+- The API has no sign-in, so it accepts connections only from the same computer.
 
-To run the database tests as well, set `VESTIGE_TEST_DSN` to a scratch database.
+To run every test, set `VESTIGE_TEST_DSN` to a scratch database. The tests replace its `iam`,
+`truth` and `review` schemas.
 
 ## Data
 
@@ -82,7 +87,7 @@ The generator produces a fictional company with:
 - Applications and their entitlements
 - User-to-entitlement assignments
 - Lifecycle events (joiners, movers, leavers)
-- Login and usage activity
+- Usage per assignment: last-used date and a 90-day count
 
 It then injects labeled anomalies at rates set in [`catalog.toml`](src/vestige/generator/catalog.toml), so detection quality can be measured against ground truth.
 
@@ -132,15 +137,23 @@ Results will be published here once the pipeline is running.
 vestige/
 ├── src/vestige/
 │   ├── generator/        # synthetic company, catalog.toml, anomaly injection
-│   ├── policies/         # access.toml and separation-of-duties rules (sod.toml)
-│   ├── db/schema.sql     # iam and truth schemas
+│   ├── policies/         # rules, thresholds and score weights (TOML)
+│   ├── db/               # schema.sql (iam, truth) and review.sql (review)
 │   ├── connectors.py     # data source interface and CSV connector
-│   ├── database.py       # PostgreSQL connection
-│   ├── features.py       # model features per person and per assignment
-│   ├── loader.py         # PostgreSQL loader
+│   ├── loader.py         # copies a data source into PostgreSQL
 │   ├── policy.py         # reads and validates the policies
-│   ├── rules.py          # reconciliation and rule checks
-│   └── cli.py            # vestige generate, load, check
+│   ├── features.py       # model features per person and per assignment
+│   ├── rules.py          # detector: SQL rule checks
+│   ├── peers.py          # detector: access that similar people do not have
+│   ├── anomaly.py        # detector: Isolation Forest
+│   ├── signals.py        # the common shape detectors report in
+│   ├── scoring.py        # combines signals into one ranked list
+│   ├── pipeline.py       # runs all of the above in order
+│   ├── store.py          # saves a review
+│   ├── evaluation.py     # compares a review with the labels
+│   ├── api.py            # review queue and decisions over HTTP
+│   ├── database.py       # PostgreSQL connection
+│   └── cli.py            # the vestige command
 ├── tests/
 └── README.md
 ```

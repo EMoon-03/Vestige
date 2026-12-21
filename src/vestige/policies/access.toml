@@ -20,3 +20,11 @@ id = "USE-001"
 name = "Unused access"
 severity = "medium"
 days = 180
+
+# Access granted before a department change that few people in the new
+# department have. max_department_share is what "few" means.
+[transfer_leftover]
+id = "TRF-001"
+name = "Access kept after a transfer"
+severity = "medium"
+max_department_share = 0.05
