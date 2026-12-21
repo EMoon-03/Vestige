@@ -67,6 +67,8 @@ def test_sensitivity_covers_every_object():
         ("rules = 60", "rules = 61", "add up to 100"),
         ("rules = 60", "rule = 60", "must be set for"),
         ("low = 0.25\n", "", "severity must be set"),
+        ("high = 60", "high = 20", "medium < high"),
+        ("medium = 30\n", "", "levels must be set"),
         ("flag_share = 0.01", "flag_share = 1", "between 0 and 1"),
         ("min_peers = 5", "min_peers = 0", "at least 1"),
     ],

@@ -60,10 +60,12 @@ def create_app(dsn: str) -> FastAPI:
     def database_down(request: Request, error: Exception) -> JSONResponse:
         return JSONResponse({"detail": "The database is not reachable."}, status_code=503)
 
+    @app.exception_handler(psycopg.errors.UndefinedColumn)  # stored by an older version
     @app.exception_handler(psycopg.errors.UndefinedTable)
     def nothing_analyzed(request: Request, error: Exception) -> JSONResponse:
         return JSONResponse(
-            {"detail": "There is no review yet. Run `vestige analyze` first."}, status_code=503
+            {"detail": "There is no up-to-date review. Run `vestige analyze` first."},
+            status_code=503,
         )
 
     def find_item(db: psycopg.Connection, object_type: str, object_id: str) -> dict[str, Any]:
@@ -163,6 +165,18 @@ def create_app(dsn: str) -> FastAPI:
             }
             for row in rows
         ]
+
+    @app.get("/open-risks")
+    def open_risks(db: Database) -> dict[str, int]:
+        """How many items still need a decision, by risk level."""
+        return db.execute(
+            """
+            SELECT count(*) FILTER (WHERE level = 'high') AS high,
+                   count(*) FILTER (WHERE level = 'medium') AS medium,
+                   count(*) FILTER (WHERE level = 'low') AS low
+            FROM review.queue WHERE status = 'pending'
+            """
+        ).fetchone()
 
     @app.get("/progress")
     def progress(db: Database) -> list[dict[str, Any]]:
