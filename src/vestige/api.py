@@ -16,6 +16,8 @@ from psycopg.rows import dict_row
 from psycopg.types.numeric import FloatLoader
 from pydantic import BaseModel, StringConstraints
 
+from vestige.signals import code_names
+
 ObjectType = Literal["account", "assignment"]
 Status = Literal["pending", "approve", "revoke"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -141,6 +143,26 @@ def create_app(dsn: str) -> FastAPI:
         ).fetchone()
         db.commit()  # before answering, so a confirmed decision is always saved
         return saved
+
+    @app.get("/risk-types")
+    def risk_types(db: Database) -> list[dict[str, Any]]:
+        """Each rule or model that flagged something in the current review."""
+        rows = db.execute(
+            """
+            SELECT r.policies, f.code, count(*) AS count
+            FROM review.findings f JOIN review.runs r USING (run_id)
+            WHERE run_id = (SELECT max(run_id) FROM review.runs)
+            GROUP BY r.run_id, f.code ORDER BY f.code
+            """
+        ).fetchall()
+        return [
+            {
+                "code": row["code"],
+                "name": code_names(row["policies"]).get(row["code"], row["code"]),
+                "count": row["count"],
+            }
+            for row in rows
+        ]
 
     @app.get("/progress")
     def progress(db: Database) -> list[dict[str, Any]]:

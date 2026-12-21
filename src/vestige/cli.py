@@ -5,9 +5,12 @@ from __future__ import annotations
 import argparse
 import csv
 import os
+import subprocess
+import sys
 from collections import Counter
-from dataclasses import astuple, fields
+from dataclasses import asdict, astuple, fields
 from datetime import date
+from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -73,6 +76,7 @@ def _check(args: argparse.Namespace) -> None:
 
 def _analyze(args: argparse.Namespace) -> None:
     from vestige.pipeline import Policies, analyze
+    from vestige.signals import code_names
     from vestige.store import save
 
     policies = Policies()
@@ -81,9 +85,7 @@ def _analyze(args: argparse.Namespace) -> None:
         run_id = save(connection, analysis, policies)
     print(f"Run {run_id}: {len(analysis.items):,} items to review\n")
     counts = Counter(signal.code for item in analysis.items for signal in item.signals)
-    names = {rule.id: rule.name for rule in (*policies.access.rules, *policies.sod)}
-    names |= {"PEER-001": "Rare among similar people", "ANOM-001": "Unusual overall"}
-    for code, name in names.items():
+    for code, name in code_names(asdict(policies)).items():
         print(f"  {code:<10}{name:<42}{counts[code]:>8,}")
     print("\nThe riskiest items\n")
     for item in analysis.items[: args.top]:
@@ -130,6 +132,20 @@ def _serve(args: argparse.Namespace) -> None:
     uvicorn.run(create_app(_dsn(args)), host="127.0.0.1", port=args.port)
 
 
+def _dashboard(args: argparse.Namespace) -> None:
+    command = [sys.executable, "-m", "streamlit", "run", str(files("vestige") / "dashboard.py")]
+    command += ["--server.address", "127.0.0.1", "--server.port", str(args.port)]
+    command += ["--browser.gatherUsageStats", "false"]
+    command += ["--client.toolbarMode", "viewer"]  # hides the Deploy button
+    if args.no_browser:
+        command += ["--server.headless", "true"]
+    environment = os.environ | {"VESTIGE_API_URL": args.api}
+    try:
+        raise SystemExit(subprocess.run(command, check=False, env=environment).returncode)
+    except KeyboardInterrupt:
+        pass  # Ctrl+C also stops Streamlit
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="vestige", description=__doc__)
     commands = parser.add_subparsers(required=True)
@@ -169,6 +185,12 @@ def main(argv: list[str] | None = None) -> None:
     command.add_argument("--dsn", default=os.environ.get("VESTIGE_DSN"))
     command.add_argument("--port", type=int, default=8000)
     command.set_defaults(run=_serve)
+
+    command = commands.add_parser("dashboard", help="open the review dashboard (needs the API)")
+    command.add_argument("--api", default="http://127.0.0.1:8000", help="where the API runs")
+    command.add_argument("--port", type=int, default=8501)
+    command.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    command.set_defaults(run=_dashboard)
 
     args = parser.parse_args(argv)
     args.run(args)
