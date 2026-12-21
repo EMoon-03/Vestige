@@ -29,6 +29,7 @@ from vestige.tables import IAM_TABLES
 if TYPE_CHECKING:
     from psycopg import Connection
 
+PEER_GROUPS = ("title", "department", "team")
 CRITICALITY = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 DATES = {
     "as_of", "hire_date", "termination_date", "event_date", "created_on",
@@ -92,7 +93,9 @@ PERSON_FEATURES = {
 class Features:
     people: pd.DataFrame  # indexed by person
     assignments: pd.DataFrame  # indexed by assignment_id
-    assignment_person: pd.Series  # assignment_id -> person, to join the two
+    # Facts about each assignment for joining and explaining, not for models:
+    # who holds it, their role, and how many peers each share is based on.
+    context: pd.DataFrame
 
 
 def to_frames(rows: Mapping[str, Iterable[tuple]]) -> dict[str, pd.DataFrame]:
@@ -117,8 +120,11 @@ def read_iam(connection: Connection) -> dict[str, pd.DataFrame]:
     )
 
 
-def _peer_share(held: pd.DataFrame, current: pd.DataFrame, group: str) -> pd.Series:
-    """For each row, the share of the person's peers in `group` with the same entitlement."""
+def _peer_share(
+    held: pd.DataFrame, current: pd.DataFrame, group: str
+) -> tuple[pd.Series, pd.Series]:
+    """For each row, the share of the person's peers in `group` with the same
+    entitlement, and how many peers there are."""
     is_current = held["person"].isin(current.index)
     # Count people, not rows: someone may hold an entitlement through two accounts.
     holders = held[is_current].drop_duplicates(["person", "entitlement_id"])
@@ -129,7 +135,7 @@ def _peer_share(held: pd.DataFrame, current: pd.DataFrame, group: str) -> pd.Ser
     keys = pd.MultiIndex.from_frame(held[[group, "entitlement_id"]])
     peers_holding = holder_counts.reindex(keys, fill_value=0).to_numpy() - own
     peers = held[group].map(group_sizes).astype(float) - own
-    return peers_holding / peers.where(peers > 0)
+    return peers_holding / peers.where(peers > 0), peers.fillna(0).astype(int)
 
 
 def build_features(iam: Mapping[str, pd.DataFrame]) -> Features:
@@ -161,11 +167,12 @@ def build_features(iam: Mapping[str, pd.DataFrame]) -> Features:
         .set_index("assignment_id")
     )
     moved = pd.to_datetime(held["person"].map(last_move))
+    shares, peers = {}, {}
+    for group in PEER_GROUPS:
+        shares[f"{group}_share"], peers[f"{group}_peers"] = _peer_share(held, current, group)
     assignments = pd.DataFrame(
         {
-            "title_share": _peer_share(held, current, "title"),
-            "department_share": _peer_share(held, current, "department"),
-            "team_share": _peer_share(held, current, "team"),
+            **shares,
             "days_idle": (as_of - held["last_used_on"].fillna(held["granted_on"])).dt.days,
             "never_used": held["last_used_on"].isna(),
             "days_since_grant": (as_of - held["granted_on"]).dt.days,
@@ -198,4 +205,7 @@ def build_features(iam: Mapping[str, pd.DataFrame]) -> Features:
         },
         index=ids,
     ).astype(float)
-    return Features(people, assignments, held["person"])
+    context = held[["person", "entitlement_id", *PEER_GROUPS]].assign(
+        current_employee=held["person"].isin(current.index), moved_on=moved, **peers
+    )
+    return Features(people, assignments, context)

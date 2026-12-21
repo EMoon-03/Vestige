@@ -93,6 +93,12 @@ def test_peer_share_counts_other_current_people(small):
     assert rows.loc["G5", "title_share"] == 2 / 3
 
 
+def test_peer_counts(small):
+    context = build_features(to_frames(small)).context
+    # Two other clerks for E1, three for E5 who has left, none for the only manager.
+    assert context.loc[["G1", "G5", "G4", "G6"], "title_peers"].tolist() == [2, 3, 0, 0]
+
+
 def test_never_used_access_counts_from_the_grant(small):
     rows = build_features(to_frames(small)).assignments
     assert rows.loc["G2", ["never_used", "days_idle"]].tolist() == [1, 20]
@@ -116,7 +122,7 @@ def test_last_move_is_used(small):
 
 def test_accounts_without_a_matching_employee(small):
     features = build_features(to_frames(small))
-    assert features.assignment_person[["G6", "G7"]].tolist() == ["E99", "A7"]
+    assert features.context.loc[["G6", "G7"], "person"].tolist() == ["E99", "A7"]
     for person, row in (("E99", "G6"), ("A7", "G7")):
         assert features.people.loc[person, "known_employee"] == 0
         assert features.people.loc[person, ["has_left", "tenure_days"]].isna().all()

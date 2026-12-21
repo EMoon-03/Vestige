@@ -1,0 +1,28 @@
+# How findings become one risk score from 0 to 100.
+#
+#   score = rules + peers + anomaly + sensitivity
+#
+# Each part earns between 0 and its number of points below, so a reviewer can
+# see exactly where a score came from. A part with no finding earns 0.
+
+[points]
+rules = 60        # the most severe rule that matched
+peers = 25        # how rare the access is among similar people
+anomaly = 5       # how unusual the access is overall, by Isolation Forest
+sensitivity = 10  # how much damage the access could do
+
+# Share of the rule points that each severity earns.
+[severity]
+critical = 1.0
+high = 0.8
+medium = 0.5
+low = 0.25
+
+[peers]
+min_peers = 5     # with fewer peers, there is too little evidence to judge
+min_score = 0.95  # flag access that at most 5% of peers have
+
+[anomaly]
+flag_share = 0.01 # flag the most unusual 1% of assignments
+trees = 200
+seed = 0
