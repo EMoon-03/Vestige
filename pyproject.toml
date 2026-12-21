@@ -12,7 +12,8 @@ dependencies = []
 
 [project.optional-dependencies]
 db = ["psycopg[binary]>=3.1"]
-dev = ["pytest>=8", "ruff>=0.5", "psycopg[binary]>=3.1"]
+ml = ["pandas>=2.2"]
+dev = ["pytest>=8", "ruff>=0.5", "psycopg[binary]>=3.1", "pandas>=2.2"]
 
 [project.scripts]
 vestige = "vestige.cli:main"
