@@ -4,6 +4,8 @@
 
 > **Status:** Early development. Two-person project. All current data is synthetic.
 
+![The review dashboard: a ranked queue, with one item open and its reasons](docs/images/dashboard-item.png)
+
 ---
 
 ## The problem
@@ -65,6 +67,7 @@ vestige load data/sample             # 2. copy it into PostgreSQL
 vestige analyze                      # 3. detect, score and store the review queue
 vestige evaluate                     # 4. compare the queue with the answer key
 vestige serve                        # 5. run the API: http://127.0.0.1:8000/docs
+vestige dashboard                    # 6. in a second terminal: http://127.0.0.1:8501
 ```
 
 - `vestige load` replaces everything in that database's `iam` and `truth` schemas. It never
@@ -72,7 +75,7 @@ vestige serve                        # 5. run the API: http://127.0.0.1:8000/doc
 - Each `vestige analyze` starts a new review. Earlier reviews and their decisions are kept,
   but the API shows only the newest.
 - `vestige check` runs the SQL rules alone, without storing anything.
-- The API has no sign-in, so it accepts connections only from the same computer.
+- The API and dashboard have no sign-in, so they accept connections only from the same computer.
 
 To run every test, set `VESTIGE_TEST_DSN` to a scratch database. The tests replace its `iam`,
 `truth` and `review` schemas.
@@ -152,6 +155,7 @@ vestige/
 │   ├── store.py          # saves a review
 │   ├── evaluation.py     # compares a review with the labels
 │   ├── api.py            # review queue and decisions over HTTP
+│   ├── dashboard.py      # review page in the browser, built on the API
 │   ├── database.py       # PostgreSQL connection
 │   └── cli.py            # the vestige command
 ├── tests/
