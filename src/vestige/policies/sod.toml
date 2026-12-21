@@ -1,0 +1,47 @@
+# Separation-of-duties policy.
+#
+# One person must not hold both entitlements in a rule, even through
+# different accounts. Entitlements are written "APPLICATION:entitlement" and
+# must exist in generator/catalog.toml. Service accounts are out of scope.
+
+[[rule]]
+id = "SOD-001"
+name = "Create and approve payments"
+severity = "critical"
+left = "ERP:payment_create"
+right = "ERP:payment_approve"
+
+[[rule]]
+id = "SOD-002"
+name = "Maintain vendors and approve payments"
+severity = "critical"
+left = "ERP:vendor_edit"
+right = "ERP:payment_approve"
+
+[[rule]]
+id = "SOD-003"
+name = "Post and approve journal entries"
+severity = "high"
+left = "ERP:journal_post"
+right = "ERP:journal_approve"
+
+[[rule]]
+id = "SOD-004"
+name = "Edit and approve payroll"
+severity = "critical"
+left = "HRIS:payroll_edit"
+right = "HRIS:payroll_approve"
+
+[[rule]]
+id = "SOD-005"
+name = "Approve a change and deploy it"
+severity = "high"
+left = "ITSM:change_approve"
+right = "CICD:prod_deploy"
+
+[[rule]]
+id = "SOD-006"
+name = "Grant access and certify it"
+severity = "high"
+left = "IGA:access_provision"
+right = "IGA:access_certify"

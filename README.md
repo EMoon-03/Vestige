@@ -1,6 +1,6 @@
 # Vestige
 
-**Intelligent access review for identity security.** PrivSight analyzes who has access to what, flags the access that looks wrong, and ranks it so reviewers spend their time on the riskiest accounts first.
+**Intelligent access review for identity security.** Vestige analyzes who has access to what, flags the access that looks wrong, and ranks it so reviewers spend their time on the riskiest accounts first.
 
 > **Status:** Early development. Two-person project. All current data is synthetic.
 
@@ -21,7 +21,7 @@ The risky records are a small fraction of the total, and they follow recognizabl
 | Separation-of-duties conflicts | One person can both create and approve a payment |
 | Peer outliers | Access that nobody else in the same role or team has |
 
-PrivSight finds these automatically and explains each flag in plain language.
+Vestige finds these automatically and explains each flag in plain language.
 
 ## What it does
 
@@ -49,9 +49,28 @@ flowchart LR
     I --> J[Review dashboard]
 ```
 
+## Quick start
+
+Requires Python 3.11+. The database steps also need PostgreSQL 14+.
+
+```bash
+python -m venv .venv
+. .venv/bin/activate                 # fish: source .venv/bin/activate.fish
+pip install -e ".[dev]"
+
+vestige generate --employees 1000    # writes CSV files to data/sample
+pytest
+
+createdb vestige
+vestige load data/sample --dsn postgresql:///vestige
+```
+
+`vestige load` replaces everything in that database's `iam` and `truth` schemas.
+To run the database test as well, set `VESTIGE_TEST_DSN` to a scratch database.
+
 ## Data
 
-PrivSight runs entirely on **synthetic data**. No real employee, account, or organizational data is used anywhere in this project.
+Vestige runs entirely on **synthetic data**. No real employee, account, or organizational data is used anywhere in this project.
 
 The generator produces a fictional company with:
 
@@ -61,7 +80,14 @@ The generator produces a fictional company with:
 - Lifecycle events (joiners, movers, leavers)
 - Login and usage activity
 
-It then injects known anomalies (the patterns in the table above) at configurable rates. Because every injected anomaly is labeled, detection quality can be measured against ground truth.
+It then injects labeled anomalies at rates set in [`catalog.toml`](src/vestige/generator/catalog.toml), so detection quality can be measured against ground truth.
+
+Injecting the same patterns the rules look for would make the rules look perfect, so the data also includes:
+
+- **Legitimate exceptions** that resemble anomalies: temporary project access, approved separation-of-duties exceptions, and entitlements used once a year. Flagging these is a false positive.
+- **Held-out anomaly types** (`grant_burst` and `usage_spike`) that no rule or model should be tuned on. They are scored once, at the end.
+
+Labels live in a separate `truth` schema. Rules, features, and models read only the `iam` schema.
 
 ## Detection approach
 
@@ -94,38 +120,43 @@ Results will be published here once the pipeline is running.
 | API | FastAPI |
 | Dashboard | Streamlit |
 | Testing | pytest |
-| Stretch | C++ reconciliation core with Python bindings for large record volumes |
+| Later, if profiling justifies it | C++20 peer-similarity engine with Python bindings |
 
 ## Repository layout
 
 ```
-privsight/
-├── data/
-│   └── generator/        # synthetic company + anomaly injection
-├── db/
-│   └── schema.sql        # tables for identities, accounts, entitlements, events
-├── privsight/
-│   ├── reconcile/        # HR-to-account matching
-│   ├── rules/            # policy checks
-│   ├── features/         # feature engineering
-│   ├── models/           # clustering and anomaly detection
-│   ├── scoring/          # risk score + explanations
-│   └── api/              # FastAPI service
-├── dashboard/            # review queue and campaign metrics
-├── notebooks/            # experiments and evaluation
+vestige/
+├── src/vestige/
+│   ├── generator/        # synthetic company, catalog.toml, anomaly injection
+│   ├── policies/         # separation-of-duties rules (sod.toml)
+│   ├── db/schema.sql     # iam and truth schemas
+│   ├── connectors.py     # data source interface and CSV connector
+│   ├── loader.py         # PostgreSQL loader
+│   └── cli.py            # vestige generate, vestige load
 ├── tests/
 └── README.md
 ```
 
 ## Roadmap
 
-- [ ] **M1: Data foundation.** Schema, synthetic generator, anomaly injection with labels
-- [ ] **M2: Reconciliation and rules.** Orphan detection, dormant access, separation-of-duties checks
-- [ ] **M3: Peer groups.** Clustering and outlier-entitlement detection
-- [ ] **M4: Risk scoring.** Combined score, explanations, evaluation against ground truth
-- [ ] **M5: Review workflow.** API, ranked queue, approve/revoke decisions with an audit trail
-- [ ] **M6: Dashboard.** Campaign completion, risk trends, remediation tracking
-- [ ] **Stretch.** C++ reconciliation core, access recommendations for new joiners, natural-language risk summaries
+### v1.0: Working access review
+
+- [x] **Data foundation.** Schema, CSV connector, synthetic generator with labeled anomalies, held-out types, and legitimate exceptions
+- [ ] **Reconciliation and rules.** Orphans, former employees, dormant access, and separation of duties, with policies in versioned config files
+- [ ] **Peer groups and scoring.** Clustering, Isolation Forest baseline, combined score with explanations
+- [ ] **Review workflow.** Ranked queue, approve/revoke decisions, append-only audit log, dashboard
+- [ ] **Evaluation.** Rules vs. ML vs. combined, by anomaly type, with precision@k
+
+### v1.5: Depth
+
+- [ ] **Access graph.** Link prediction on the user-entitlement graph, compared with the v1.0 baseline
+- [ ] **IAM controls.** NIST 800-53 mapping (AC-2, AC-5, AC-6), rubber-stamp reviewer detection, audit evidence export
+- [ ] **Mock SCIM connector**
+- [ ] **Scale tests.** Time, memory, and query latency at 10K, 100K, and 1M identities
+
+### v2.0: Native engine, only if profiling justifies it
+
+- [ ] **Vestige Core.** C++20 peer-similarity engine via pybind11, tested for identical results against the Python version
 
 ## Team
 
