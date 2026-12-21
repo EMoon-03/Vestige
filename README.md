@@ -149,7 +149,7 @@ vestige/
 ### v1.0: Working access review
 
 - [x] **Data foundation.** Schema, CSV connector, synthetic generator with labeled anomalies, held-out types, and legitimate exceptions
-- [x] **Reconciliation and rules.** Orphans, former employees, dormant access, and separation of duties, with policies in versioned config files
+- [ ] **Reconciliation and rules.** Orphans, former employees, dormant access, and separation of duties, with policies in versioned config files
 - [ ] **Peer groups and scoring.** Clustering, Isolation Forest baseline, combined score with explanations
 - [ ] **Review workflow.** Ranked queue, approve/revoke decisions, append-only audit log, dashboard
 - [ ] **Evaluation.** Rules vs. ML vs. combined, by anomaly type, with precision@k
