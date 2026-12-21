@@ -9,6 +9,7 @@ from collections import Counter
 from dataclasses import astuple, fields
 from datetime import date
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from vestige.connectors import CsvConnector
 from vestige.database import connect
@@ -16,6 +17,11 @@ from vestige.generator import generate, write_csv
 from vestige.loader import load
 from vestige.policy import load_access_policy, load_sod_rules
 from vestige.rules import Finding, run_checks
+
+if TYPE_CHECKING:
+    from vestige.evaluation import Count
+
+# The analysis libraries are optional, so commands that need them import them.
 
 
 def _generate(args: argparse.Namespace) -> None:
@@ -53,8 +59,7 @@ def _check(args: argparse.Namespace) -> None:
         findings = run_checks(connection, policy, sod_rules)
 
     counts = Counter(f.rule_id for f in findings)
-    rules = [policy.orphan_account, policy.former_employee, policy.dormant_access, *sod_rules]
-    for rule in rules:
+    for rule in (policy.orphan_account, policy.former_employee, policy.dormant_access, *sod_rules):
         print(f"  {rule.id:<9}{rule.severity:<10}{rule.name:<42}{counts[rule.id]:>8,}")
     print(f"\n{len(findings):,} findings")
     if args.out:
@@ -64,6 +69,65 @@ def _check(args: argparse.Namespace) -> None:
             writer.writerow(field.name for field in fields(Finding))
             writer.writerows(astuple(finding) for finding in findings)
         print(f"Wrote {args.out}")
+
+
+def _analyze(args: argparse.Namespace) -> None:
+    from vestige.pipeline import Policies, analyze
+    from vestige.store import save
+
+    policies = Policies()
+    with connect(_dsn(args)) as connection:
+        analysis = analyze(connection, policies)
+        run_id = save(connection, analysis, policies)
+    print(f"Run {run_id}: {len(analysis.items):,} items to review\n")
+    counts = Counter(signal.code for item in analysis.items for signal in item.signals)
+    names = {rule.id: rule.name for rule in (*policies.access.rules, *policies.sod)}
+    names |= {"PEER-001": "Rare among similar people", "ANOM-001": "Unusual overall"}
+    for code, name in names.items():
+        print(f"  {code:<10}{name:<42}{counts[code]:>8,}")
+    print("\nThe riskiest items\n")
+    for item in analysis.items[: args.top]:
+        print(f"  {item.score:>5}  {item.signals[0].reason}")
+
+
+def _evaluate(args: argparse.Namespace) -> None:
+    from vestige.evaluation import evaluate_latest_run
+
+    with connect(_dsn(args)) as connection:
+        try:
+            result = evaluate_latest_run(connection)
+        except ValueError as error:
+            raise SystemExit(f"Cannot evaluate: {error}") from error
+
+    def show(name: str, count: Count) -> None:
+        print(f"  {name:<20}{count.found:>6,} of {count.total:<6,}{count.share:>7.1%}")
+
+    print("Precision: flagged items that are real problems")
+    show("whole queue", result.precision)
+    for k, count in result.precision_at.items():
+        show(f"first {k}", count)
+    for code, count in result.precision_by_code.items():
+        show(code, count)
+    print("\nRecall by case: a case is found when any of its rows is flagged")
+    for kind, count in result.recall_by_case.items():
+        show(kind, count)
+    show("in first 5% of queue", result.cases_in_top)
+    print("\nRecall by row")
+    for kind, count in result.recall_by_row.items():
+        show(kind, count)
+    print("\nLegitimate exceptions flagged by mistake")
+    for kind, count in result.flagged_exceptions.items():
+        show(kind, count)
+    print("\nHeld-out anomaly types are left out. They are scored once, at the end.")
+
+
+def _serve(args: argparse.Namespace) -> None:
+    import uvicorn
+
+    from vestige.api import create_app
+
+    # Local only: the API has no sign-in.
+    uvicorn.run(create_app(_dsn(args)), host="127.0.0.1", port=args.port)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -91,6 +155,20 @@ def main(argv: list[str] | None = None) -> None:
     command.add_argument("--sod-policy", type=Path, help="use another sod.toml")
     command.add_argument("--out", type=Path, help="also write the findings to this CSV file")
     command.set_defaults(run=_check)
+
+    command = commands.add_parser("analyze", help="detect, score and store the review queue")
+    command.add_argument("--dsn", default=os.environ.get("VESTIGE_DSN"))
+    command.add_argument("--top", type=int, default=10, help="how many items to print")
+    command.set_defaults(run=_analyze)
+
+    command = commands.add_parser("evaluate", help="measure the newest run against the labels")
+    command.add_argument("--dsn", default=os.environ.get("VESTIGE_DSN"))
+    command.set_defaults(run=_evaluate)
+
+    command = commands.add_parser("serve", help="run the review API on this computer")
+    command.add_argument("--dsn", default=os.environ.get("VESTIGE_DSN"))
+    command.add_argument("--port", type=int, default=8000)
+    command.set_defaults(run=_serve)
 
     args = parser.parse_args(argv)
     args.run(args)
