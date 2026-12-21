@@ -16,6 +16,7 @@ import streamlit as st
 API_URL = os.environ.get("VESTIGE_API_URL", "http://127.0.0.1:8000")
 PAGE_SIZE = 10
 QUEUE_HEIGHT = 680  # pixels
+MAX_ROWS = 200  # the most the API returns at once
 STATUSES = {"Pending": "pending", "Approved": "approve", "Revoked": "revoke", "All": None}
 STATUS_NAMES = {"pending": "Pending", "approve": "Approved", "revoke": "Revoked"}
 PARTS = {
@@ -214,6 +215,53 @@ def show_item(reviewer: dict | None) -> None:
         points.markdown(f"{item[column]:g}")
 
 
+def show_campaign(progress: list[dict]) -> None:
+    """The whole review at a glance, for whoever has to finish it on time."""
+    show_progress(progress)
+    risks = call("GET", "/open-risks")
+    st.markdown("**Still to review, by risk level**")
+    for column, level in zip(st.columns(3), ("high", "medium", "low"), strict=True):
+        column.metric(f"{level.capitalize()} risk", risks[level])
+
+    st.markdown("**By reviewer**")
+    st.dataframe(
+        [
+            {
+                "Reviewer": row["reviewer"],
+                "Reviewed": f"{row['total'] - row['pending']} of {row['total']}",
+                "Still to review": row["pending"],
+                "Approved": row["approved"],
+                "Revoked": row["revoked"],
+            }
+            for row in progress
+        ],
+        hide_index=True,
+        height=320,
+    )
+
+    st.markdown("**Revoked, waiting to be removed**")
+    revoked = call("GET", "/items", params={"status": "revoke", "limit": MAX_ROWS})
+    if not revoked["items"]:
+        st.caption("Nothing has been revoked yet.")
+        return
+    st.dataframe(
+        [
+            {
+                "Person": item["person"],
+                "Access": item["access"],
+                "Application": item["application"],
+                "Risk score": item["score"],
+                "Reviewer": item["reviewer"],
+            }
+            for item in revoked["items"]
+        ],
+        hide_index=True,
+    )
+    hidden = revoked["total"] - len(revoked["items"])
+    more = f" {hidden} more are not shown." if hidden else ""
+    st.caption(f"Vestige records decisions. Access is removed in each application.{more}")
+
+
 def main() -> None:
     st.set_page_config(page_title="Vestige", layout="wide")
     st.title("Access review")
@@ -227,12 +275,16 @@ def main() -> None:
         with st.spinner("Loading the review..."):
             progress, risk_types = call("GET", "/progress"), call("GET", "/risk-types")
         reviewer, filters = show_sidebar(progress, risk_types)
-        show_progress([reviewer] if reviewer else progress)
-        queue, detail = st.columns([3, 2], gap="large")
-        with queue:
-            show_queue(filters)
-        with detail:
-            show_item(reviewer)
+        review, campaign = st.tabs(["Review items", "Campaign progress"])
+        with review:
+            show_progress([reviewer] if reviewer else progress)
+            queue, detail = st.columns([3, 2], gap="large")
+            with queue:
+                show_queue(filters)
+            with detail:
+                show_item(reviewer)
+        with campaign:
+            show_campaign(progress)
     except ApiError as error:
         st.error(str(error))
         st.button("Try again")

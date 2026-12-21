@@ -11,6 +11,11 @@ peers = 25        # how rare the access is among similar people
 anomaly = 5       # how unusual the access is overall, by Isolation Forest
 sensitivity = 10  # how much damage the access could do
 
+# The lowest score of each risk level. Anything below medium is low.
+[levels]
+high = 60
+medium = 30
+
 # Share of the rule points that each severity earns.
 [severity]
 critical = 1.0

@@ -73,10 +73,17 @@ CREATE OR REPLACE TRIGGER decisions_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON review.decisions
     FOR EACH STATEMENT EXECUTE FUNCTION review.reject_change();
 
--- The current review: items of the newest run with their latest decision.
+-- The current review: items of the newest run with their latest decision, and
+-- their risk level by the limits that run used.
 CREATE OR REPLACE VIEW review.queue AS
-SELECT i.*, coalesce(d.decision, 'pending') AS status
+SELECT i.*, coalesce(d.decision, 'pending') AS status,
+       CASE
+           WHEN i.score >= (r.policies #>> '{scoring,levels,high}')::numeric THEN 'high'
+           WHEN i.score >= (r.policies #>> '{scoring,levels,medium}')::numeric THEN 'medium'
+           ELSE 'low'
+       END AS level
 FROM review.items i
+JOIN review.runs r USING (run_id)
 LEFT JOIN LATERAL (
     SELECT decision FROM review.decisions d
     WHERE (d.run_id, d.object_type, d.object_id) = (i.run_id, i.object_type, i.object_id)

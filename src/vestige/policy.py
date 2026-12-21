@@ -58,6 +58,7 @@ class ScoringPolicy:
     """See policies/scoring.toml for what each number means."""
 
     points: dict[str, float]
+    levels: dict[str, float]
     severity: dict[str, float]
     min_peers: int
     min_peer_score: float
@@ -104,6 +105,7 @@ def load_scoring_policy(path: Path | None = None) -> ScoringPolicy:
     raw = tomllib.loads(source.read_text("utf-8"))
     policy = ScoringPolicy(
         points=raw["points"],
+        levels=raw["levels"],
         severity=raw["severity"],
         min_peers=raw["peers"]["min_peers"],
         min_peer_score=raw["peers"]["min_score"],
@@ -115,6 +117,10 @@ def load_scoring_policy(path: Path | None = None) -> ScoringPolicy:
         raise ValueError("points must be set for rules, peers, anomaly and sensitivity")
     if sum(policy.points.values()) != 100 or min(policy.points.values()) < 0:
         raise ValueError("points must not be negative and must add up to 100")
+    if policy.levels.keys() != {"high", "medium"}:
+        raise ValueError("levels must be set for exactly high and medium")
+    if not 0 < policy.levels["medium"] < policy.levels["high"] <= 100:
+        raise ValueError("levels must satisfy 0 < medium < high <= 100")
     if policy.severity.keys() != set(SEVERITIES):
         raise ValueError(f"severity must be set for exactly {', '.join(SEVERITIES)}")
     if policy.min_peers < 1:

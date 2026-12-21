@@ -92,12 +92,18 @@ def test_each_rule_on_a_small_company():
         ("USE-001", "G5"),
     ]
     reasons = {f.object_id: f.reason for f in findings}
-    assert "Bo Ray left on 2026-11-01 (30 days ago)" in reasons["A3"]
-    assert "E9, who is not in the HR records" in reasons["A5"]
-    assert "not linked to any employee" in reasons["A6"]
-    assert "holds ITSM:change_approve and CICD:prod_deploy" in reasons["G1"]
-    assert "last used on 2026-06-04 (180 days ago)" in reasons["G3"]
-    assert "never used" in reasons["G5"]
+    assert reasons == {
+        "A3": 'Finance account "bray" is still active, but Bo Ray left on 2026-11-01 '
+        "(30 days ago).",
+        "A5": 'Active Finance account "ghost" refers to employee E9, who is not in the HR records.',
+        "A6": 'Active Finance account "nobody" is not linked to any employee.',
+        "G1": 'The same person holds "change approve" in Tickets and "prod deploy" in Builds '
+        "(approve a change and deploy it).",
+        "G2": 'The same person holds "prod deploy" in Builds and "change approve" in Tickets '
+        "(approve a change and deploy it).",
+        "G3": '"view" in Finance was last used on 2026-06-04 (180 days ago).',
+        "G5": '"view" in Finance was granted on 2026-06-04 (180 days ago) and never used.',
+    }
 
 
 def test_no_snapshot_is_an_error():

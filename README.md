@@ -149,6 +149,7 @@ vestige/
 │   ├── rules.py          # detector: SQL rule checks
 │   ├── peers.py          # detector: access that similar people do not have
 │   ├── anomaly.py        # detector: Isolation Forest
+│   ├── wording.py        # turns ids into words for reviewers
 │   ├── signals.py        # the common shape detectors report in
 │   ├── scoring.py        # combines signals into one ranked list
 │   ├── pipeline.py       # runs all of the above in order

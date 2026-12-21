@@ -135,6 +135,50 @@ def test_risk_types_have_names(api):
     assert types["PEER-001"]["name"] == "Rare among similar people"
 
 
+@needs_database
+def test_campaign_totals_match_the_audit_log(api):
+    items = api.get("/items", params={"limit": 200}).json()["items"]
+    # The second decision on the first item replaces the first one in the totals.
+    for item, decision in ((items[0], "approve"), (items[0], "revoke"), (items[1], "approve")):
+        body = {"run_id": item["run_id"], "decision": decision, "decided_by": "Ann"}
+        path = f"/items/{item['object_type']}/{item['object_id']}/decisions"
+        assert api.post(path, json=body).status_code == 201
+
+    with connect(DSN) as connection:
+        log = connection.execute(
+            "SELECT object_type, object_id, decision FROM review.decisions ORDER BY decision_id"
+        ).fetchall()
+        total = connection.execute("SELECT count(*) FROM review.items").fetchone()[0]
+    latest = list({(kind, key): decision for kind, key, decision in log}.values())
+
+    progress = api.get("/progress").json()
+    assert sum(p["revoked"] for p in progress) == latest.count("revoke") == 1
+    assert sum(p["approved"] for p in progress) == latest.count("approve") == 1
+    assert sum(p["total"] for p in progress) == total
+    open_items = total - len(latest)
+    risks = api.get("/open-risks").json()
+    assert sum(p["pending"] for p in progress) == sum(risks.values()) == open_items
+
+    app = open_dashboard()
+    assert {m.label: int(m.value) for m in app.metric} == {
+        "High risk": risks["high"],
+        "Medium risk": risks["medium"],
+        "Low risk": risks["low"],
+    }
+    reviewers, revoked = (table.value for table in app.dataframe)
+    assert reviewers["Still to review"].sum() == open_items
+    assert revoked["Person"].tolist() == [items[0]["person"]]
+
+
+@needs_database
+def test_risk_levels_follow_the_policy(api):
+    items = api.get("/items", params={"limit": 200}).json()["items"]
+    assert {i["level"] for i in items} == {"high", "medium", "low"}
+    for item in items:
+        expected = "high" if item["score"] >= 60 else "medium" if item["score"] >= 30 else "low"
+        assert item["level"] == expected
+
+
 def test_missing_api_is_explained(monkeypatch):
     def refuse(*args, **options):
         raise httpx.ConnectError("refused")

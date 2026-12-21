@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from vestige.tables import IAM_TABLES
+from vestige.wording import access_name
 
 if TYPE_CHECKING:
     from psycopg import Connection
@@ -205,7 +206,15 @@ def build_features(iam: Mapping[str, pd.DataFrame]) -> Features:
         },
         index=ids,
     ).astype(float)
+    entitlements = iam["entitlements"].set_index("entitlement_id")["name"]
+    applications = iam["applications"].set_index("application_id")["name"]
+    access = [
+        access_name(entitlements[entitlement], applications[application])
+        for entitlement, application in zip(
+            held["entitlement_id"], held["application_id"], strict=True
+        )
+    ]
     context = held[["person", "entitlement_id", *PEER_GROUPS]].assign(
-        current_employee=held["person"].isin(current.index), moved_on=moved, **peers
+        access=access, current_employee=held["person"].isin(current.index), moved_on=moved, **peers
     )
     return Features(people, assignments, context)
