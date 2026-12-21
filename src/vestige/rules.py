@@ -12,6 +12,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from vestige.policy import SEVERITIES, AccessPolicy, AccessRule, DormantRule, SodRule
+from vestige.wording import access_name
 
 if TYPE_CHECKING:
     from psycopg import Connection
@@ -28,15 +29,17 @@ class Finding:
 
 # LEFT JOIN keeps accounts that match no employee; WHERE then keeps only those.
 ORPHAN_ACCOUNTS = """
-    SELECT a.account_id, a.application_id, a.username, a.employee_ref
+    SELECT a.account_id, p.name, a.username, a.employee_ref
     FROM iam.accounts a
+    JOIN iam.applications p USING (application_id)
     LEFT JOIN iam.employees e ON e.employee_id = a.employee_ref
     WHERE a.status = 'active' AND e.employee_id IS NULL
 """
 
 FORMER_EMPLOYEES = """
-    SELECT a.account_id, a.application_id, a.username, e.full_name, e.termination_date
+    SELECT a.account_id, p.name, a.username, e.full_name, e.termination_date
     FROM iam.accounts a
+    JOIN iam.applications p USING (application_id)
     JOIN iam.employees e ON e.employee_id = a.employee_ref
     WHERE a.status = 'active' AND e.status = 'terminated' AND e.termination_date <= %(as_of)s
 """
@@ -69,6 +72,12 @@ SOD_CONFLICTS = """
 """
 
 
+ACCESS_NAMES = """
+    SELECT t.entitlement_id, t.name, p.name
+    FROM iam.entitlements t JOIN iam.applications p USING (application_id)
+"""
+
+
 def orphan_accounts(connection: Connection, rule: AccessRule) -> list[Finding]:
     findings = []
     for account_id, app, username, employee in connection.execute(ORPHAN_ACCOUNTS):
@@ -94,26 +103,30 @@ def former_employees(connection: Connection, rule: AccessRule, as_of: date) -> l
     return findings
 
 
-def dormant_access(connection: Connection, rule: DormantRule, as_of: date) -> list[Finding]:
+def dormant_access(
+    connection: Connection, rule: DormantRule, as_of: date, names: dict[str, str]
+) -> list[Finding]:
     findings = []
     rows = connection.execute(DORMANT_ACCESS, {"as_of": as_of, "days": rule.days})
     for assignment_id, entitlement, granted, used in rows:
         idle = (as_of - (used or granted)).days
         reason = (
-            f"{entitlement} was last used on {used} ({idle} days ago)."
+            f"{names[entitlement]} was last used on {used} ({idle} days ago)."
             if used
-            else f"{entitlement} was granted on {granted} ({idle} days ago) and never used."
+            else f"{names[entitlement]} was granted on {granted} ({idle} days ago) and never used."
         )
         findings.append(Finding(rule.id, rule.severity, "assignment", assignment_id, reason))
     return findings
 
 
-def sod_conflicts(connection: Connection, rule: SodRule) -> list[Finding]:
+def sod_conflicts(connection: Connection, rule: SodRule, names: dict[str, str]) -> list[Finding]:
     findings = []
     rows = connection.execute(SOD_CONFLICTS, {"left": rule.left, "right": rule.right})
     for assignment_id, entitlement in rows:
         other = rule.right if entitlement == rule.left else rule.left
-        reason = f"The same person holds {entitlement} and {other} ({rule.name.lower()})."
+        reason = (
+            f"The same person holds {names[entitlement]} and {names[other]} ({rule.name.lower()})."
+        )
         findings.append(Finding(rule.id, rule.severity, "assignment", assignment_id, reason))
     return findings
 
@@ -126,12 +139,16 @@ def run_checks(
     if snapshot is None:
         raise ValueError("iam.snapshot is empty: load data before running the checks")
     as_of = snapshot[0]
+    names = {
+        entitlement_id: access_name(entitlement, application)
+        for entitlement_id, entitlement, application in connection.execute(ACCESS_NAMES)
+    }
 
     findings = [
         *orphan_accounts(connection, policy.orphan_account),
         *former_employees(connection, policy.former_employee, as_of),
-        *dormant_access(connection, policy.dormant_access, as_of),
+        *dormant_access(connection, policy.dormant_access, as_of, names),
     ]
     for rule in sod_rules:
-        findings += sod_conflicts(connection, rule)
+        findings += sod_conflicts(connection, rule, names)
     return sorted(findings, key=lambda f: (SEVERITIES.index(f.severity), f.rule_id, f.object_id))

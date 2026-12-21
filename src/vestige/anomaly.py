@@ -49,6 +49,4 @@ def _explain(row: pd.Series, context: pd.Series) -> str:
         facts.append(f"held by {row['department_share']:.0%} of others in {context['department']}")
     if row["privileged"]:
         facts.append("privileged")
-    return (
-        f"{context['entitlement_id']} is among the most unusual access overall: {', '.join(facts)}."
-    )
+    return f"{context['access']} is among the most unusual access overall: {', '.join(facts)}."

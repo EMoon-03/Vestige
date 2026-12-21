@@ -41,7 +41,7 @@ def peer_outliers(features: Features, policy: ScoringPolicy) -> list[Signal]:
         having = round(share * others) if others else 0
         reason = (
             f"{having or 'None'} of the {others} other people in {row['department']} "
-            f"{'has' if having == 1 else 'have'} {row['entitlement_id']}."
+            f"{'has' if having == 1 else 'have'} {row['access']}."
         )
         signals.append(Signal("peers", CODE, "assignment", assignment_id, float(value), reason))
     return signals
@@ -65,7 +65,7 @@ def transfer_leftovers(
             rule.severity,
             "assignment",
             assignment_id,
-            f"{row.entitlement_id} was granted before the move from {came_from[row.person]} to "
+            f"{row.access} was granted before the move from {came_from[row.person]} to "
             f"{row.department} on {row.moved_on:%Y-%m-%d}, and few people in {row.department} "
             "have it.",
         )

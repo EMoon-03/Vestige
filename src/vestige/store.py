@@ -30,7 +30,7 @@ DETAILS = """
                'Whole account' AS access
         FROM iam.accounts WHERE account_id = ANY(%(accounts)s)
         UNION ALL
-        SELECT 'assignment', g.assignment_id, g.account_id, t.name
+        SELECT 'assignment', g.assignment_id, g.account_id, replace(t.name, '_', ' ')
         FROM iam.assignments g JOIN iam.entitlements t USING (entitlement_id)
         WHERE g.assignment_id = ANY(%(assignments)s)
     )
