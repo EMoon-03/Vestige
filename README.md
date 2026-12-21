@@ -136,6 +136,7 @@ vestige/
 │   ├── db/schema.sql     # iam and truth schemas
 │   ├── connectors.py     # data source interface and CSV connector
 │   ├── database.py       # PostgreSQL connection
+│   ├── features.py       # model features per person and per assignment
 │   ├── loader.py         # PostgreSQL loader
 │   ├── policy.py         # reads and validates the policies
 │   ├── rules.py          # reconciliation and rule checks
