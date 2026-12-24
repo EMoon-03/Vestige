@@ -10,8 +10,9 @@ import psycopg
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from vestige.cli import main
 from vestige.mock_data import generate
-from vestige.reconcile import run
+from vestige.reconcile import BadExtract, run
 
 DSN = os.environ.get("VESTIGE_TEST_DSN")
 needs_database = pytest.mark.skipif(not DSN, reason="VESTIGE_TEST_DSN is not set")
@@ -36,9 +37,17 @@ A7,Email,nobody,,active,2020-01-01,,2026-12-01
 """
 
 
-def write(directory, accounts=ACCOUNTS):
+@pytest.fixture(autouse=True)
+def start_empty():
+    """A run is compared with the one before it, so no test may see another test's data."""
+    if DSN:
+        with psycopg.connect(DSN) as connection:
+            connection.execute("DROP SCHEMA IF EXISTS recon CASCADE")
+
+
+def write(directory, accounts=ACCOUNTS, employees=EMPLOYEES):
     for name, text in (
-        ("employees", EMPLOYEES),
+        ("employees", employees),
         ("applications", APPLICATIONS),
         ("accounts", accounts),
     ):
@@ -103,6 +112,40 @@ def test_a_bad_file_keeps_the_previous_report(tmp_path):
     with pytest.raises(psycopg.Error, match="login"):
         run(tmp_path, DSN)
     assert results("*") == before
+
+
+@needs_database
+@pytest.mark.parametrize(
+    ("files", "message"),
+    [
+        ({"accounts": ACCOUNTS.splitlines()[0]}, "accounts.csv has no rows"),
+        ({"accounts": ACCOUNTS.replace("A7,Email,nobody,,active,2020-01-01,,2026-12-01\n", "")},
+         "has 6 rows, but had 7 last time"),
+        ({"employees": EMPLOYEES.replace("E3,Cy Fox,Sales,2020-01-01,2026-12-02\n", "")},
+         "has 2 rows, but had 3 last time"),
+        ({"employees": EMPLOYEES.replace("E1", "e1")}, "1 ids with spaces or lowercase"),
+        ({"accounts": ACCOUNTS.replace(",,2026-12-01", ",,2027-12-01")}, "2 different dates"),
+    ],
+)  # fmt: skip
+def test_an_incomplete_file_keeps_the_previous_report(tmp_path, monkeypatch, files, message):
+    write(tmp_path)
+    run(tmp_path, DSN)
+    before = results("*")
+    write(tmp_path, **files)
+    monkeypatch.setenv("VESTIGE_DSN", DSN)
+    with pytest.raises(SystemExit, match=message):  # a message here means exit code 1
+        main(["run", str(tmp_path)])
+    assert results("*") == before
+
+
+@needs_database
+def test_a_smaller_file_can_be_allowed(tmp_path):
+    write(tmp_path)
+    run(tmp_path, DSN)
+    write(tmp_path, accounts="\n".join(ACCOUNTS.splitlines()[:3]))
+    with pytest.raises(BadExtract):
+        run(tmp_path, DSN)
+    assert run(tmp_path, DSN, allow_smaller=True)["matched"] == 1
 
 
 def open_dashboard(monkeypatch, dsn: str) -> AppTest:

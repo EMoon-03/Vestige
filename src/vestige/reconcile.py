@@ -12,6 +12,7 @@ from pathlib import Path
 import psycopg
 
 TABLES = ("employees", "applications", "accounts")  # in the order they depend on each other
+MIN_SIZE = 0.9  # refuse a file with less than this share of the rows it had last time
 
 
 @dataclass(frozen=True)
@@ -32,17 +33,52 @@ ISSUES = {
 }
 
 
+class BadExtract(Exception):
+    """A file has the right format, but a report made from it would be wrong."""
+
+
 def _sql(name: str) -> str:
     return (files("vestige") / name).read_text("utf-8")
 
 
-def run(directory: Path, dsn: str) -> dict[str, int]:
+def _count_rows(cursor: psycopg.Cursor) -> dict[str, int]:
+    return {
+        table: cursor.execute(f"SELECT count(*) FROM recon.{table}").fetchone()[0]
+        for table in TABLES
+    }
+
+
+def _check(cursor: psycopg.Cursor, before: dict[str, int], allow_smaller: bool) -> None:
+    """Stop if the new files look incomplete. `before` has the row counts of the last run."""
+    for table, rows in _count_rows(cursor).items():
+        if rows == 0:
+            raise BadExtract(f"{table}.csv has no rows")
+        if rows < before[table] * MIN_SIZE and not allow_smaller:
+            raise BadExtract(
+                f"{table}.csv has {rows:,} rows, but had {before[table]:,} last time. "
+                "If that is right, use --allow-smaller"
+            )
+    # Accounts are matched to cleaned ids, so an unclean id in HR would match nobody.
+    cursor.execute(
+        "SELECT count(*) FROM recon.employees WHERE employee_id <> upper(trim(employee_id))"
+    )
+    if unclean := cursor.fetchone()[0]:
+        raise BadExtract(f"employees.csv has {unclean:,} ids with spaces or lowercase letters")
+    # The latest date counts as today, so one wrong date would make every account look unused.
+    cursor.execute("SELECT count(DISTINCT extracted_on) FROM recon.accounts")
+    if (dates := cursor.fetchone()[0]) > 1:
+        raise BadExtract(f"accounts.csv has {dates:,} different dates in extracted_on")
+
+
+def run(directory: Path, dsn: str, allow_smaller: bool = False) -> dict[str, int]:
     """Replace the stored data and results. Returns how many results of each kind there are.
 
-    Everything happens in one transaction: if a file is bad, the previous report stays.
+    Everything happens in one transaction: if a file is bad or incomplete, the
+    previous report stays.
     """
     with psycopg.connect(dsn) as connection, connection.cursor() as cursor:
         cursor.execute(_sql("schema.sql"))
+        before = _count_rows(cursor)
         cursor.execute("TRUNCATE recon.employees, recon.applications, recon.accounts")
         cursor.execute("TRUNCATE recon.results RESTART IDENTITY")
         for table in TABLES:
@@ -51,6 +87,7 @@ def run(directory: Path, dsn: str) -> dict[str, int]:
                 f"COPY recon.{table} FROM STDIN WITH (FORMAT csv, HEADER MATCH)"
             ) as copy:
                 copy.write((directory / f"{table}.csv").read_bytes())
+        _check(cursor, before, allow_smaller)
         cursor.execute(_sql("reconcile.sql"))
         cursor.execute("SELECT issue, count(*) FROM recon.results GROUP BY issue")
         return dict(cursor.fetchall())

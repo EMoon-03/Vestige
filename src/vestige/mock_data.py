@@ -104,7 +104,8 @@ def generate(directory: Path, employees: int = 1000, seed: int = 7) -> list[tupl
     for number, person in enumerate(pick(RATES["orphan"])):
         account = add_account(person, rng.choice(list(APPLICATIONS)))
         account["username"] = f"unknown{number}"
-        account["employee_id"] = f"E{90_000 + number}" if number % 2 else None
+        # Half have an id that comes after the last real one, and half have none.
+        account["employee_id"] = f"E{10_000 + employees + number}" if number % 2 else None
         plant("orphan", account)
     for person in pick(RATES["wrong_department"]):
         old = rng.choice([d for d in DEPARTMENTS if d != person["department"]])
