@@ -61,6 +61,16 @@ def results(columns: str) -> list[tuple]:
         ).fetchall()
 
 
+def history(subject: str) -> list[tuple]:
+    """Every problem this account or person had, and the days it was first seen and closed."""
+    with psycopg.connect(DSN) as connection:
+        return connection.execute(
+            "SELECT issue, first_seen::text, closed_on::text FROM recon.history "
+            "WHERE subject = %s ORDER BY first_seen",
+            [subject],
+        ).fetchall()
+
+
 def test_same_seed_gives_the_same_files(tmp_path):
     for folder, seed in (("a", 1), ("b", 1), ("c", 2)):
         generate(tmp_path / folder, employees=300, seed=seed)
@@ -91,16 +101,44 @@ def test_every_kind_of_result_on_a_company_small_enough_to_check_by_hand(tmp_pat
 @needs_database
 @pytest.mark.parametrize("seed", [1, 2, 3])
 def test_finds_exactly_the_planted_problems(tmp_path, seed):
-    planted = generate(tmp_path, seed=seed)
-    counts = run(tmp_path, DSN)
-    found = [
-        (issue, *(value or "" for value in rest))
-        for issue, *rest in results("issue, application, employee_id, username")
-        if issue != "matched"
+    for next_month in (False, True):
+        planted = generate(tmp_path, seed=seed, next_month=next_month)
+        counts = run(tmp_path, DSN)
+        found = [
+            (issue, *(value or "" for value in rest))
+            for issue, *rest in results("issue, application, employee_id, username")
+            if issue != "matched"
+        ]
+        # Lists, not sets: a set would hide an account that is reported twice.
+        assert sorted(found) == sorted(planted)
+        assert run(tmp_path, DSN) == counts  # running again replaces, never adds
+
+
+@needs_database
+def test_history_keeps_when_each_problem_was_open(tmp_path):
+    def run_on(day: str, bo: str) -> None:
+        """Bo has left. The status of Bo's Email account (A3) is the only thing we change."""
+        accounts = ACCOUNTS.replace(",2026-12-01\n", f",{day}\n")
+        accounts = accounts.replace("A3,Email,bo,E2,active", f"A3,Email,bo,E2,{bo}")
+        write(tmp_path, accounts=accounts)
+        run(tmp_path, DSN)
+
+    run_on("2026-12-01", "active")
+    run_on("2026-12-02", "active")
+    assert history("A3") == [("leaver", "2026-12-01", None)]  # still the same problem
+    run_on("2026-12-03", "disabled")
+    assert history("A3") == [("leaver", "2026-12-01", "2026-12-03")]
+    run_on("2026-12-03", "active")  # that file was wrong: a corrected one, for the same day
+    assert history("A3") == [("leaver", "2026-12-01", None)]
+    run_on("2026-12-03", "disabled")
+    run_on("2026-12-04", "active")  # somebody enabled it again
+    assert history("A3") == [
+        ("leaver", "2026-12-01", "2026-12-03"),
+        ("leaver", "2026-12-04", None),
     ]
-    # Lists, not sets: a set would hide an account that is reported twice.
-    assert sorted(found) == sorted(planted)
-    assert run(tmp_path, DSN) == counts  # running again replaces, never adds
+    run_on("2026-12-04", "disabled")  # wrong again: the account was never enabled
+    assert history("A3") == [("leaver", "2026-12-01", "2026-12-03")]
+    assert history("E3 needs Email") == [("missing", "2026-12-01", "2026-12-02")]  # Cy has left
 
 
 @needs_database
@@ -125,17 +163,18 @@ def test_a_bad_file_keeps_the_previous_report(tmp_path):
          "has 2 rows, but had 3 last time"),
         ({"employees": EMPLOYEES.replace("E1", "e1")}, "1 ids with spaces or lowercase"),
         ({"accounts": ACCOUNTS.replace(",,2026-12-01", ",,2027-12-01")}, "2 different dates"),
+        ({"accounts": ACCOUNTS.replace(",2026-12-01\n", ",2026-11-30\n")}, "the last run was for"),
     ],
 )  # fmt: skip
 def test_an_incomplete_file_keeps_the_previous_report(tmp_path, monkeypatch, files, message):
     write(tmp_path)
     run(tmp_path, DSN)
-    before = results("*")
+    before = results("*"), history("A3")
     write(tmp_path, **files)
     monkeypatch.setenv("VESTIGE_DSN", DSN)
     with pytest.raises(SystemExit, match=message):  # a message here means exit code 1
         main(["run", str(tmp_path)])
-    assert results("*") == before
+    assert (results("*"), history("A3")) == before
 
 
 @needs_database
@@ -163,8 +202,18 @@ def test_dashboard_shows_and_filters_the_report(tmp_path, monkeypatch):
     assert [m.value for m in app.metric] == ["6", "16.7%", "6", "3"]
     details = app.dataframe[1].value
     assert details["Severity"].tolist() == ["High"] * 3 + ["Medium"] * 2 + ["Low"]
+    assert app.dataframe[0].value["New"].tolist() == [1, 2, 1, 1, 1]  # the first run
     app.multiselect[0].select("orphan").run()
     assert app.dataframe[1].value["Username"].tolist() == ["ghost", "nobody"]
+
+    # The next day, Bo's account is disabled.
+    accounts = ACCOUNTS.replace(",2026-12-01\n", ",2026-12-02\n").replace(
+        "bo,E2,active", "bo,E2,disabled"
+    )
+    write(tmp_path, accounts=accounts)
+    run(tmp_path, DSN)
+    kinds = open_dashboard(monkeypatch, DSN).dataframe[0].value
+    assert kinds["Closed"].tolist()[0] == 1
 
 
 def test_dashboard_explains_a_missing_report(monkeypatch):

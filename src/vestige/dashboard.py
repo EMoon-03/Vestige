@@ -20,10 +20,23 @@ BLUE = "#257de0"
 def load_results() -> pd.DataFrame:
     with psycopg.connect(os.environ["VESTIGE_DSN"]) as connection:
         cursor = connection.execute(
-            "SELECT issue, application, username, person, department, detail "
-            "FROM recon.results ORDER BY result_id"
+            "SELECT r.issue, application, username, person, department, detail, first_seen, "
+            "first_seen = (SELECT max(extracted_on) FROM recon.accounts) AS is_new "
+            "FROM recon.results r LEFT JOIN recon.history h "
+            "ON h.issue = r.issue AND h.subject = r.subject AND h.closed_on IS NULL "
+            "ORDER BY result_id"
         )
         return pd.DataFrame(cursor.fetchall(), columns=[c.name for c in cursor.description])
+
+
+def load_closed() -> dict[str, int]:
+    """How many problems of each kind were in the last report, but not in this one."""
+    with psycopg.connect(os.environ["VESTIGE_DSN"]) as connection:
+        cursor = connection.execute(
+            "SELECT issue, count(*) FROM recon.history "
+            "WHERE closed_on = (SELECT max(extracted_on) FROM recon.accounts) GROUP BY issue"
+        )
+        return dict(cursor.fetchall())
 
 
 def show_summary(results: pd.DataFrame, issues: pd.DataFrame) -> None:
@@ -40,8 +53,9 @@ def show_summary(results: pd.DataFrame, issues: pd.DataFrame) -> None:
         column.metric(label, value)
 
 
-def show_issue_types(issues: pd.DataFrame) -> None:
+def show_issue_types(issues: pd.DataFrame, closed: dict[str, int]) -> None:
     counts = issues["issue"].value_counts()
+    new = issues.loc[issues["is_new"].astype(bool), "issue"].value_counts()
     st.subheader("What was found")
     st.dataframe(
         [
@@ -49,12 +63,15 @@ def show_issue_types(issues: pd.DataFrame) -> None:
                 "Issue": issue.title,
                 "Severity": issue.severity,
                 "Found": int(counts.get(key, 0)),
+                "New": int(new.get(key, 0)),
+                "Closed": closed.get(key, 0),
                 "What to do": issue.action,
             }
             for key, issue in ISSUES.items()
         ],
         hide_index=True,
     )
+    st.caption("New and closed compare this report with the one before it.")
 
 
 def show_applications(issues: pd.DataFrame) -> None:
@@ -97,6 +114,7 @@ def show_details(issues: pd.DataFrame) -> None:
             "Username": issues["username"].fillna("-"),
             "Person": issues["person"].fillna("Unknown"),
             "Why": issues["detail"],
+            "First seen": issues["first_seen"],
         }
     )
     st.dataframe(table, hide_index=True)
@@ -108,7 +126,7 @@ def main() -> None:
     st.title("Access reconciliation")
     st.caption("Accounts in every application, compared with HR records. All data is fictional.")
     try:
-        results = load_results()
+        results, closed = load_results(), load_closed()
     except (psycopg.OperationalError, psycopg.errors.UndefinedTable):
         st.error("There is no report to show. Check that PostgreSQL runs, then use `vestige run`.")
         return
@@ -119,7 +137,7 @@ def main() -> None:
     show_summary(results, issues)
     left, right = st.columns([3, 2], gap="large")
     with left:
-        show_issue_types(issues)
+        show_issue_types(issues, closed)
     with right:
         show_applications(issues)
     show_details(issues)

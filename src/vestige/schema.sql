@@ -1,4 +1,5 @@
 -- Input: two extracts that should agree, and which department each application serves.
+-- Every run replaces everything here except the history.
 
 CREATE SCHEMA IF NOT EXISTS recon;
 
@@ -30,13 +31,24 @@ CREATE TABLE IF NOT EXISTS recon.accounts (
 );
 
 -- Output: one row per active account, plus one per missing account.
-CREATE TABLE IF NOT EXISTS recon.results (
+DROP TABLE IF EXISTS recon.results;
+CREATE TABLE recon.results (
     result_id    integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     issue        text NOT NULL,           -- 'matched', or a key of ISSUES in reconcile.py
+    subject      text NOT NULL,           -- the account id, or who needs which application
     application  text NOT NULL,
     username     text,
     employee_id  text,
     person       text,
     department   text,
     detail       text NOT NULL
+);
+
+-- Kept between runs: one row for each time a problem was open.
+CREATE TABLE IF NOT EXISTS recon.history (
+    issue       text NOT NULL,
+    subject     text NOT NULL,            -- as in results
+    first_seen  date NOT NULL,
+    closed_on   date,                     -- empty = still open
+    PRIMARY KEY (issue, subject, first_seen)
 );
