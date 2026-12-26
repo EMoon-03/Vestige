@@ -64,14 +64,14 @@ To use another database, set `VESTIGE_DSN`. `vestige run` replaces the tables in
 - **Both directions.** Looking only at accounts would never show the ones that are missing.
 - **Ids are cleaned before matching.** Otherwise ` e1042` and `E1042` would look like two people, and Vestige would raise a false alarm.
 - **All or nothing.** A bad file rolls everything back, so the last good report stays.
-- **An incomplete file is a bad file.** Half an HR file would make half the company look like strangers whose accounts should be disabled. An empty accounts file would report no problems at all. So Vestige stops when a file is empty, is more than 10% smaller than last time, has unclean ids in HR, or mixes extraction dates. If a smaller file is right, use `vestige run --allow-smaller`.
+- **An incomplete file is a bad file.** Half an HR file would make half the company look like strangers whose accounts should be disabled. An empty accounts file would report no problems at all. So Vestige stops when a file is empty, is more than 10% smaller than last time, has lost every account of an application, has unclean ids in HR, or mixes extraction dates. If a smaller file is right, use `vestige run --allow-smaller`.
 - **"Today" comes from the data.** An old extract gives the same report next year.
 
 ## Tests
 
 The generator knows which problems it planted, so the tests check that Vestige finds exactly those: none missed and no false alarms. The data also has cases that only look like problems, such as someone who has resigned but not left yet. A second test uses a company small enough to check by hand. Others feed Vestige incomplete files and check that it refuses them.
 
-**Known limit:** if one small application is left out of the accounts file, the total may shrink by less than 10%. Its accounts are then reported as missing.
+**Known limit:** if only part of a small application is missing from the accounts file, the total may shrink by less than 10%. Those accounts are then reported as missing.
 
 This proves the logic does what it says. It does not measure performance on real, messier data.
 

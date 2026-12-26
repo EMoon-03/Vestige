@@ -48,8 +48,16 @@ def _count_rows(cursor: psycopg.Cursor) -> dict[str, int]:
     }
 
 
-def _check(cursor: psycopg.Cursor, before: dict[str, int], allow_smaller: bool) -> None:
-    """Stop if the new files look incomplete. `before` has the row counts of the last run."""
+def _applications(cursor: psycopg.Cursor) -> set[str]:
+    """The applications that have at least one account."""
+    return {name for (name,) in cursor.execute("SELECT DISTINCT application FROM recon.accounts")}
+
+
+def _check(
+    cursor: psycopg.Cursor, before: dict[str, int], used: set[str], allow_smaller: bool
+) -> None:
+    """Stop if the new files look incomplete. `before` has the row counts of the
+    last run, and `used` the applications that had accounts."""
     for table, rows in _count_rows(cursor).items():
         if rows == 0:
             raise BadExtract(f"{table}.csv has no rows")
@@ -58,6 +66,12 @@ def _check(cursor: psycopg.Cursor, before: dict[str, int], allow_smaller: bool) 
                 f"{table}.csv has {rows:,} rows, but had {before[table]:,} last time. "
                 "If that is right, use --allow-smaller"
             )
+    # A small application can go missing without making the whole file much smaller.
+    if (lost := used - _applications(cursor)) and not allow_smaller:
+        raise BadExtract(
+            f"accounts.csv has no accounts for {', '.join(sorted(lost))}, but had some last time. "
+            "If that is right, use --allow-smaller"
+        )
     # Accounts are matched to cleaned ids, so an unclean id in HR would match nobody.
     cursor.execute(
         "SELECT count(*) FROM recon.employees WHERE employee_id <> upper(trim(employee_id))"
@@ -78,7 +92,7 @@ def run(directory: Path, dsn: str, allow_smaller: bool = False) -> dict[str, int
     """
     with psycopg.connect(dsn) as connection, connection.cursor() as cursor:
         cursor.execute(_sql("schema.sql"))
-        before = _count_rows(cursor)
+        before, used = _count_rows(cursor), _applications(cursor)
         cursor.execute("TRUNCATE recon.employees, recon.applications, recon.accounts")
         cursor.execute("TRUNCATE recon.results RESTART IDENTITY")
         for table in TABLES:
@@ -87,7 +101,7 @@ def run(directory: Path, dsn: str, allow_smaller: bool = False) -> dict[str, int
                 f"COPY recon.{table} FROM STDIN WITH (FORMAT csv, HEADER MATCH)"
             ) as copy:
                 copy.write((directory / f"{table}.csv").read_bytes())
-        _check(cursor, before, allow_smaller)
+        _check(cursor, before, used, allow_smaller)
         cursor.execute(_sql("reconcile.sql"))
         cursor.execute("SELECT issue, count(*) FROM recon.results GROUP BY issue")
         return dict(cursor.fetchall())
