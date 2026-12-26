@@ -9,6 +9,8 @@ portfolio project: **keep it small enough to explain in an interview.** See READ
   dependency, a service or a model.
 - The matching logic stays in `reconcile.sql`, as one readable query. `track.sql` only compares
   its results with earlier runs.
+- `demo/` runs the SQL files as they are, on made-up data. Never copy the matching logic into
+  JavaScript.
 - Prefer deleting code to adding options.
 
 ## Commands
