@@ -31,9 +31,14 @@ DEPARTMENTS = [department for department in APPLICATIONS.values() if department]
 RATES = {"leaver": 10, "orphan": 8, "wrong_department": 15, "unused": 20, "missing": 6}
 
 
-def generate(directory: Path, employees: int = 1000, seed: int = 7) -> list[tuple[str, ...]]:
+def generate(
+    directory: Path, employees: int = 1000, seed: int = 7, next_month: bool = False
+) -> list[tuple[str, ...]]:
     """Write the files. Returns every planted problem, as
     (issue, application, employee id, username). A missing account has no username.
+
+    With `next_month`, it is the same company 30 days later: half of the problems were
+    dealt with, and some people have left whose accounts nobody disabled.
 
     The same arguments always give the same files.
     """
@@ -91,8 +96,7 @@ def generate(directory: Path, employees: int = 1000, seed: int = 7) -> list[tupl
     planted = []
 
     def plant(issue: str, account: dict) -> None:
-        username = "" if issue == "missing" else account["username"]
-        planted.append((issue, account["application"], account["employee_id"] or "", username))
+        planted.append((issue, account))
 
     for person in pick(RATES["leaver"]):
         person["termination_date"] = days_ago(5, 150)
@@ -126,7 +130,8 @@ def generate(directory: Path, employees: int = 1000, seed: int = 7) -> list[tupl
         person["termination_date"] = days_ago(5, 150)
         for account in owned[person["employee_id"]]:
             account["status"] = "disabled"
-    for person in pick(5):  # resigned, but still works here
+    resigned = pick(5)
+    for person in resigned:  # resigned, but still works here
         person["termination_date"] = TODAY + timedelta(days=rng.randint(1, 60))
     for person in pick(10):  # just under the limit
         owned[person["employee_id"]][0]["last_login_on"] = days_ago(170, 179)
@@ -139,6 +144,28 @@ def generate(directory: Path, employees: int = 1000, seed: int = 7) -> list[tupl
     for number, account in enumerate(accounts, start=1):
         account["account_id"] = f"A{number:06d}"
 
+    if next_month:
+        today = TODAY + timedelta(days=30)
+        idle = {account["account_id"] for issue, account in planted if issue == "unused"}
+        for account in accounts:
+            account["extracted_on"] = today
+            if account["status"] == "active" and account["account_id"] not in idle:
+                account["last_login_on"] += timedelta(days=30)
+        for issue, account in planted[::2]:
+            if issue == "missing":
+                account |= {"account_id": f"A{len(accounts) + 1:06d}", "extracted_on": today}
+                account |= {"created_on": today, "last_login_on": today}
+                accounts.append(account)
+            elif issue == "unused":
+                account["last_login_on"] = today
+            else:
+                account["status"] = "disabled"
+        planted = planted[1::2]
+        for person in resigned:
+            if person["termination_date"] <= today:
+                for account in owned[person["employee_id"]]:
+                    plant("leaver", account)
+
     applications = [{"application": a, "department": d} for a, d in APPLICATIONS.items()]
     directory.mkdir(parents=True, exist_ok=True)
     for name, rows in (
@@ -150,4 +177,12 @@ def generate(directory: Path, employees: int = 1000, seed: int = 7) -> list[tupl
             writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)
-    return planted
+    return [
+        (
+            issue,
+            account["application"],
+            (account["employee_id"] or "").strip().upper(),
+            "" if issue == "missing" else account["username"],
+        )
+        for issue, account in planted
+    ]

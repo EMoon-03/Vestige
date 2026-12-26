@@ -22,6 +22,7 @@ def main(argv: list[str] | None = None) -> None:
     command = commands.add_parser("generate", help="write a fictional company as CSV files")
     command.add_argument("--employees", type=int, default=1000)
     command.add_argument("--seed", type=int, default=7)
+    command.add_argument("--next-month", action="store_true", help="the same company, 30 days on")
     command.add_argument("--out", type=Path, default=Path("data"))
 
     command = commands.add_parser("run", help="load the CSV files and reconcile them")
@@ -37,7 +38,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     dsn = os.environ.get("VESTIGE_DSN", DEFAULT_DSN)
     if args.command == "generate":
-        planted = generate(args.out, args.employees, args.seed)
+        planted = generate(args.out, args.employees, args.seed, args.next_month)
         print(f"Wrote {args.employees:,} employees to {args.out}, with {len(planted)} problems")
     elif args.command == "run":
         try:

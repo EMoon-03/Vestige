@@ -7,7 +7,8 @@ portfolio project: **keep it small enough to explain in an interview.** See READ
 
 - Four steps: mock data, load, reconcile, report. Ask before adding a fifth, a new
   dependency, a service or a model.
-- The matching logic stays in `reconcile.sql`, as one readable query.
+- The matching logic stays in `reconcile.sql`, as one readable query. `track.sql` only compares
+  its results with earlier runs.
 - Prefer deleting code to adding options.
 
 ## Commands
@@ -26,5 +27,6 @@ replace its `recon` schema, and `vestige run` does the same to `VESTIGE_DSN`.
 - The same seed must always give the same files. Use the local `rng`, never the clock.
 - A new kind of issue needs a condition in `reconcile.sql`, an entry in `ISSUES`, planted
   cases in `mock_data.py`, and a row in the hand-checked test.
+- Running twice for the same day must leave the same history as running once.
 - Measure time from `extracted_on`, never from today's date.
 - Dhruv owns issue definitions and severities. Point out changes to them.

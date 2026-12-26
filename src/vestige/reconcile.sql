@@ -45,8 +45,9 @@ missing AS (
 )
 
 INSERT INTO recon.results
-    (issue, application, username, employee_id, person, department, detail)
-SELECT issue, application, username, coalesce(hr_id, employee_id), full_name, department,
+    (issue, subject, application, username, employee_id, person, department, detail)
+SELECT issue, account_id, application, username, coalesce(hr_id, employee_id), full_name,
+       department,
        CASE issue
            WHEN 'orphan' THEN
                coalesce('Employee ' || employee_id || ' is not in HR', 'No employee is recorded')
@@ -59,6 +60,7 @@ SELECT issue, application, username, coalesce(hr_id, employee_id), full_name, de
        END
 FROM checked
 UNION ALL
-SELECT 'missing', application, NULL, employee_id, full_name, department,
+SELECT 'missing', employee_id || ' needs ' || application, application, NULL, employee_id,
+       full_name, department,
        'Needs this account, but has no active one'
 FROM missing;

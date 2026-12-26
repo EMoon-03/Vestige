@@ -1,11 +1,12 @@
 """Load the extracts into PostgreSQL and reconcile them.
 
-The matching itself is in reconcile.sql.
+The matching itself is in reconcile.sql. What changed since the last run is in track.sql.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from importlib.resources import files
 from pathlib import Path
 
@@ -53,11 +54,19 @@ def _applications(cursor: psycopg.Cursor) -> set[str]:
     return {name for (name,) in cursor.execute("SELECT DISTINCT application FROM recon.accounts")}
 
 
+def _last_date(cursor: psycopg.Cursor) -> date | None:
+    return cursor.execute("SELECT max(extracted_on) FROM recon.accounts").fetchone()[0]
+
+
 def _check(
-    cursor: psycopg.Cursor, before: dict[str, int], used: set[str], allow_smaller: bool
+    cursor: psycopg.Cursor,
+    before: dict[str, int],
+    used: set[str],
+    last_date: date | None,
+    allow_smaller: bool,
 ) -> None:
-    """Stop if the new files look incomplete. `before` has the row counts of the
-    last run, and `used` the applications that had accounts."""
+    """Stop if the new files look wrong. The last run had `before` rows in each table,
+    accounts for the `used` applications, and was for `last_date`."""
     for table, rows in _count_rows(cursor).items():
         if rows == 0:
             raise BadExtract(f"{table}.csv has no rows")
@@ -82,26 +91,30 @@ def _check(
     cursor.execute("SELECT count(DISTINCT extracted_on) FROM recon.accounts")
     if (dates := cursor.fetchone()[0]) > 1:
         raise BadExtract(f"accounts.csv has {dates:,} different dates in extracted_on")
+    # The history only moves forward: an older file would close problems before they were found.
+    if last_date and (new_date := _last_date(cursor)) < last_date:
+        raise BadExtract(f"accounts.csv is from {new_date}, but the last run was for {last_date}")
 
 
 def run(directory: Path, dsn: str, allow_smaller: bool = False) -> dict[str, int]:
-    """Replace the stored data and results. Returns how many results of each kind there are.
+    """Replace the stored data and results, and update the history. Returns how many
+    results of each kind there are.
 
     Everything happens in one transaction: if a file is bad or incomplete, the
     previous report stays.
     """
     with psycopg.connect(dsn) as connection, connection.cursor() as cursor:
         cursor.execute(_sql("schema.sql"))
-        before, used = _count_rows(cursor), _applications(cursor)
+        before, used, last_date = _count_rows(cursor), _applications(cursor), _last_date(cursor)
         cursor.execute("TRUNCATE recon.employees, recon.applications, recon.accounts")
-        cursor.execute("TRUNCATE recon.results RESTART IDENTITY")
         for table in TABLES:
             # HEADER MATCH stops the load if the columns are not the ones we expect.
             with cursor.copy(
                 f"COPY recon.{table} FROM STDIN WITH (FORMAT csv, HEADER MATCH)"
             ) as copy:
                 copy.write((directory / f"{table}.csv").read_bytes())
-        _check(cursor, before, used, allow_smaller)
+        _check(cursor, before, used, last_date, allow_smaller)
         cursor.execute(_sql("reconcile.sql"))
+        cursor.execute(_sql("track.sql"))
         cursor.execute("SELECT issue, count(*) FROM recon.results GROUP BY issue")
         return dict(cursor.fetchall())
