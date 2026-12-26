@@ -159,6 +159,7 @@ def test_a_bad_file_keeps_the_previous_report(tmp_path):
         ({"accounts": ACCOUNTS.splitlines()[0]}, "accounts.csv has no rows"),
         ({"accounts": ACCOUNTS.replace("A7,Email,nobody,,active,2020-01-01,,2026-12-01\n", "")},
          "has 6 rows, but had 7 last time"),
+        ({"accounts": ACCOUNTS.replace("Finance ERP", "Email")}, "no accounts for Finance ERP"),
         ({"employees": EMPLOYEES.replace("E3,Cy Fox,Sales,2020-01-01,2026-12-02\n", "")},
          "has 2 rows, but had 3 last time"),
         ({"employees": EMPLOYEES.replace("E1", "e1")}, "1 ids with spaces or lowercase"),

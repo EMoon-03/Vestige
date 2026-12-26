@@ -28,7 +28,9 @@ def main(argv: list[str] | None = None) -> None:
     command = commands.add_parser("run", help="load the CSV files and reconcile them")
     command.add_argument("directory", type=Path, nargs="?", default=Path("data"))
     command.add_argument(
-        "--allow-smaller", action="store_true", help="accept files much smaller than last time"
+        "--allow-smaller",
+        action="store_true",
+        help="accept files with much less in them than last time",
     )
 
     commands.add_parser("dashboard", help="show the report in the browser")

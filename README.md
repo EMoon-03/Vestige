@@ -74,7 +74,7 @@ To use another database, set `VESTIGE_DSN`. `vestige run` replaces the tables in
 - **Both directions.** Looking only at accounts would never show the ones that are missing.
 - **Ids are cleaned before matching.** Otherwise ` e1042` and `E1042` would look like two people, and Vestige would raise a false alarm.
 - **All or nothing.** A bad file rolls everything back, so the last good report stays.
-- **An incomplete file is a bad file.** Half an HR file would make half the company look like strangers whose accounts should be disabled. An empty accounts file would report no problems at all. So Vestige stops when a file is empty, is more than 10% smaller than last time, has unclean ids in HR, mixes extraction dates, or is older than the last run. If a smaller file is right, use `vestige run --allow-smaller`.
+- **An incomplete file is a bad file.** Half an HR file would make half the company look like strangers whose accounts should be disabled. An empty accounts file would report no problems at all. So Vestige stops when a file is empty, is more than 10% smaller than last time, has lost every account of an application, has unclean ids in HR, mixes extraction dates, or is older than the last run. If a smaller file is right, use `vestige run --allow-smaller`.
 - **History keeps dates, not copies.** One row for each time a problem was open, with the day it was first seen and the day it closed. That answers "how long has this been open?" without storing every report.
 - **Running again is safe.** A second run for the same day first undoes what the earlier one wrote to the history, so a corrected file gives the same history as getting it right the first time.
 - **"Today" comes from the data.** An old extract gives the same report next year.
@@ -83,7 +83,7 @@ To use another database, set `VESTIGE_DSN`. `vestige run` replaces the tables in
 
 The generator knows which problems it planted, so the tests check that Vestige finds exactly those: none missed and no false alarms. The data also has cases that only look like problems, such as someone who has resigned but not left yet. A second test uses a company small enough to check by hand. Others feed Vestige incomplete files and check that it refuses them.
 
-**Known limits:** "closed" means that a problem is no longer found. Usually it was fixed, but an unused account whose owner then leaves is closed as unused and opened as a former employee's. And if one small application is left out of the accounts file, the total may shrink by less than 10%. Its accounts are then reported as missing.
+**Known limits:** "closed" means that a problem is no longer found. Usually it was fixed, but an unused account whose owner then leaves is closed as unused and opened as a former employee's. And if only part of a small application is missing from the accounts file, the total may shrink by less than 10%. Those accounts are then reported as missing.
 
 This proves the logic does what it says. It does not measure performance on real, messier data.
 
