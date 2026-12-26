@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vestige: find accounts that should not exist</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="A live demo that compares application accounts with HR records, in your browser.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --ink: light-dark(#1c2430, #e8ecf2); --soft: light-dark(#5a6675, #a3afbf);
+    --line: light-dark(#dfe4ea, #333d4a); --page: light-dark(#fff, #12171e);
+    --panel: light-dark(#f5f7f9, #1a212b); --blue: light-dark(#1a66bd, #7db4f5);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 1080px; padding: 40px 20px 64px; background: var(--page);
+         color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 32px; line-height: 1.2; }
+  h2 { margin: 40px 0 12px; font-size: 20px; }
+  p { max-width: 68ch; margin: 0 0 12px; }
+  a { color: var(--blue); }
+  .soft { color: var(--soft); }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 20px 0 8px; }
+  button, select, textarea { font: inherit; color: inherit; border: 1px solid var(--line);
+         border-radius: 8px; background: var(--panel); padding: 8px 14px; }
+  button { cursor: pointer; }
+  button[aria-pressed=true] { border-color: var(--blue); color: var(--blue); font-weight: 600; }
+  button:disabled { cursor: default; opacity: .6; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .scroll { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--panel); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  .number { text-align: right; font-variant-numeric: tabular-nums; }
+  textarea, pre { width: 100%; font: 13px/1.5 ui-monospace, monospace; }
+  pre { margin: 12px 0 0; overflow: auto; padding: 14px; background: var(--panel); border-radius: 8px; }
+  summary { cursor: pointer; color: var(--blue); }
+</style>
+
+<h1>Vestige</h1>
+<p>Finds accounts that should not exist, by comparing the accounts in a company's applications
+with its HR records.</p>
+<p class="soft">This page runs PostgreSQL inside your browser, with the same SQL files as
+<a href="https://github.com/EMoon-03/Vestige">the project</a>. There is no server, and nothing you
+type leaves this page. The company and everyone in it are fictional.</p>
+
+<div class="row">
+  <button data-month="1" aria-pressed="false" disabled>First report</button>
+  <button data-month="2" aria-pressed="false" disabled>30 days later</button>
+  <span id="status" class="soft" role="status">Starting PostgreSQL. The first time takes a few seconds…</span>
+</div>
+
+<main id="report" hidden>
+  <h2>What was found</h2>
+  <div class="scroll" id="kinds"></div>
+
+  <h2>Issues to fix</h2>
+  <div class="row">
+    <label for="kind">Show</label>
+    <select id="kind"><option value="">Every kind of issue</option></select>
+  </div>
+  <div class="scroll" id="issues"></div>
+
+  <h2>Ask your own question</h2>
+  <p>The tables are <code>employees</code>, <code>applications</code>, <code>accounts</code>,
+  <code>results</code> and <code>history</code>, in the schema <code>recon</code>. You can't break
+  anything: choose a report above to start again.</p>
+  <textarea id="query" rows="6" aria-label="SQL query" spellcheck="false">-- Which applications have the most former employees who can still log in?
+SELECT application, count(*) AS former_employees
+FROM recon.results
+WHERE issue = 'leaver'
+GROUP BY application
+ORDER BY former_employees DESC, application;</textarea>
+  <div class="row"><button id="run">Run query</button><span id="answer-status" class="soft" role="status"></span></div>
+  <div class="scroll" id="answer" hidden></div>
+
+  <h2>How it decides</h2>
+  <details><summary>Read the query that compares accounts with HR</summary><pre id="sql"></pre></details>
+</main>
+
+<script type="module">
+  const $ = (selector) => document.querySelector(selector);
+  const text = async (path) => {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`${path} did not load`);
+    return response.text();
+  };
+
+  // Text only, never HTML: the cells hold data, and answers to queries people type.
+  function show(target, columns, rows) {
+    const table = document.createElement("table");
+    const add = (parent, tag, value) => {
+      const cell = parent.appendChild(document.createElement(tag));
+      cell.textContent = value instanceof Date ? value.toISOString().slice(0, 10) : value ?? "-";
+      if (typeof value === "number") cell.className = "number";
+    };
+    const head = table.createTHead().insertRow();
+    columns.forEach((name, i) => {
+      add(head, "th", name);
+      if (rows.length && typeof rows[0][i] === "number") head.lastChild.className = "number";
+    });
+    const body = table.createTBody();
+    for (const row of rows) {
+      const line = body.insertRow();
+      for (const value of row) add(line, "td", value);
+    }
+    target.replaceChildren(table);
+  }
+
+  let db, issues, sql;
+
+  // The same steps as run() in reconcile.py, without the checks for incomplete files.
+  async function load(month) {
+    await db.exec("TRUNCATE recon.employees, recon.applications, recon.accounts, recon.results");
+    for (const table of ["employees", "applications", "accounts"]) {
+      const blob = new Blob([await text(`data/${month}/${table}.csv`)]);
+      await db.query(`COPY recon.${table} FROM '/dev/blob' WITH (FORMAT csv, HEADER MATCH)`, [], { blob });
+    }
+    await db.exec(sql.reconcile);
+    await db.exec(sql.track);
+  }
+
+  async function report(month) {
+    const buttons = document.querySelectorAll("[data-month]");
+    buttons.forEach((button) => (button.disabled = true));
+    $("#status").textContent = "Comparing accounts with HR…";
+    try {
+      await db.exec("ROLLBACK; DROP SCHEMA IF EXISTS recon CASCADE");
+      await db.exec(sql.schema);
+      for (let each = 1; each < month; each++) await load(each);
+      const start = performance.now();
+      await load(month);
+      const took = Math.round(performance.now() - start);
+      const { rows: [{ checked, day }] } = await db.query(
+        "SELECT count(*)::int AS checked, (SELECT max(extracted_on)::text FROM recon.accounts) AS day " +
+        "FROM recon.results WHERE issue <> 'missing'");
+      const { rows: counts } = await db.query(`
+        SELECT issue, count(*) FILTER (WHERE closed_on IS NULL)::int AS found,
+               count(*) FILTER (WHERE first_seen = $1)::int AS new,
+               count(*) FILTER (WHERE closed_on = $1)::int AS closed
+        FROM recon.history GROUP BY issue`, [day]);
+      const count = Object.fromEntries(counts.map((row) => [row.issue, row]));
+      show($("#kinds"), ["Issue", "Severity", "Found", "New", "Closed", "What to do"],
+        Object.entries(issues).map(([key, issue]) => {
+          const { found = 0, new: fresh = 0, closed = 0 } = count[key] ?? {};
+          return [issue.title, issue.severity, found, fresh, closed, issue.action];
+        }));
+      await list();
+      $("#report").hidden = false;
+      $("#answer").hidden = true;
+      $("#answer-status").textContent = "";
+      const total = counts.reduce((sum, row) => sum + row.found, 0);
+      $("#status").textContent =
+        `${day}: ${checked.toLocaleString("en")} active accounts checked, ${total} issues, in ${took} ms`;
+      buttons.forEach((button) => button.setAttribute("aria-pressed", button.dataset.month == month));
+    } catch (error) {
+      $("#status").textContent = `Something went wrong: ${error.message}`;
+    }
+    buttons.forEach((button) => (button.disabled = false));
+  }
+
+  async function list() {
+    const order = Object.keys(issues); // most serious first
+    const { rows } = await db.query(`
+      SELECT r.issue, application, username, coalesce(person, 'Unknown'), first_seen::text, detail
+      FROM recon.results r JOIN recon.history h
+        ON h.issue = r.issue AND h.subject = r.subject AND h.closed_on IS NULL
+      WHERE $1 IN ('', r.issue)
+      ORDER BY array_position($2::text[], r.issue), result_id`,
+      [$("#kind").value, order], { rowMode: "array" });
+    show($("#issues"), ["Severity", "Issue", "Application", "Username", "Person", "First seen", "Why"],
+      rows.map(([key, ...rest]) => [issues[key].severity, issues[key].title, ...rest]));
+  }
+
+  $("#run").onclick = async () => {
+    try {
+      const answers = await db.exec($("#query").value, { rowMode: "array" });
+      const { fields = [], rows = [] } = answers.at(-1) ?? {};
+      show($("#answer"), fields.map((field) => field.name), rows.slice(0, 500));
+      $("#answer").hidden = !fields.length;
+      $("#answer-status").textContent =
+        `${rows.length.toLocaleString("en")} rows${rows.length > 500 ? ", showing the first 500" : ""}`;
+    } catch (error) {
+      $("#answer").hidden = true;
+      $("#answer-status").textContent = error.message;
+    }
+  };
+  $("#kind").onchange = () => list().catch((error) => ($("#status").textContent = error.message));
+  document.querySelectorAll("[data-month]").forEach((button) => {
+    button.onclick = () => report(Number(button.dataset.month));
+  });
+
+  try {
+    const { PGlite } = await import("./pglite/dist/index.js");
+    const [schema, reconcile, track] = await Promise.all(
+      ["schema.sql", "reconcile.sql", "track.sql"].map(text));
+    sql = { schema, reconcile, track };
+    issues = JSON.parse(await text("issues.json"));
+    for (const [key, issue] of Object.entries(issues)) $("#kind").add(new Option(issue.title, key));
+    $("#sql").textContent = reconcile;
+    db = await PGlite.create();
+    await report(1);
+  } catch (error) {
+    $("#status").textContent = `The demo could not start: ${error.message}`;
+  }
+</script>
+</html>

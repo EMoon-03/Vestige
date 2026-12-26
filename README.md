@@ -57,6 +57,13 @@ vestige run
 
 To use another database, set `VESTIGE_DSN`. `vestige run` replaces the tables in its `recon` schema, except the history. The history only moves forward, so to start over with older data, run `dropdb vestige && createdb vestige`.
 
+To try the browser demo on your own computer, you also need npm:
+
+```bash
+demo/build.sh
+python -m http.server -d site  # open http://localhost:8000
+```
+
 ## The code
 
 | File | What it does |
@@ -67,6 +74,7 @@ To use another database, set `VESTIGE_DSN`. `vestige run` replaces the tables in
 | [`track.sql`](src/vestige/track.sql) | Compares the report with earlier ones: what is new, still open or closed |
 | [`reconcile.py`](src/vestige/reconcile.py) | Loads and checks the files, then runs both SQL files in one transaction |
 | [`dashboard.py`](src/vestige/dashboard.py) | Shows the report |
+| [`demo/`](demo) | A web page that runs the same SQL files on PostgreSQL inside the browser |
 
 ## Design decisions
 
@@ -77,6 +85,7 @@ To use another database, set `VESTIGE_DSN`. `vestige run` replaces the tables in
 - **An incomplete file is a bad file.** Half an HR file would make half the company look like strangers whose accounts should be disabled. An empty accounts file would report no problems at all. So Vestige stops when a file is empty, is more than 10% smaller than last time, has lost every account of an application, has unclean ids in HR, mixes extraction dates, or is older than the last run. If a smaller file is right, use `vestige run --allow-smaller`.
 - **History keeps dates, not copies.** One row for each time a problem was open, with the day it was first seen and the day it closed. That answers "how long has this been open?" without storing every report.
 - **Running again is safe.** A second run for the same day first undoes what the earlier one wrote to the history, so a corrected file gives the same history as getting it right the first time.
+- **The demo needs no server.** [PGlite](https://pglite.dev) is PostgreSQL compiled to run in a browser, so the page runs the project's real SQL files, not a copy in JavaScript. It leaves out the checks for incomplete files, which are in Python.
 - **"Today" comes from the data.** An old extract gives the same report next year.
 
 ## Tests
